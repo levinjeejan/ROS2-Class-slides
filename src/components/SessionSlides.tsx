@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Check, Eye, EyeOff, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import {
   ChallengeSlide,
@@ -15,8 +15,11 @@ import {
 import { MediaSlot } from './MediaSlot';
 import { CodeCard } from './CodeCard';
 import { EditableText } from './EditableText';
-import { TheoryDiagram } from './TheoryDiagrams';
 import { PythonRunResult, runPythonCode } from '../utils/pyodideRunner';
+
+const TheoryDiagram = lazy(() =>
+  import('./TheoryDiagrams').then((m) => ({ default: m.TheoryDiagram }))
+);
 
 export function DemoSlideView({
   slide,
@@ -236,7 +239,13 @@ export function ToolSlideView({
           <div className="lg:col-span-5">
             {slide.diagramId ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-[24px] border border-[#D1D3D6] bg-[#EFF0F2] p-6">
-                <TheoryDiagram diagramId={slide.diagramId} />
+                <Suspense
+                  fallback={
+                    <div className="min-h-[180px] w-full animate-pulse rounded-[16px] bg-[#DCDDE0]" />
+                  }
+                >
+                  <TheoryDiagram diagramId={slide.diagramId} />
+                </Suspense>
                 <span className="self-end text-[11px] font-medium text-[#9EA3A8]">
                   Notes by Levin Jeejan
                 </span>

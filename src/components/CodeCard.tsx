@@ -421,6 +421,8 @@ export function CodeCard({
                         key={idx}
                         src={`data:image/png;base64,${b64}`}
                         alt={`Matplotlib output plot ${idx + 1}`}
+                        loading="lazy"
+                        decoding="async"
                         className="max-h-[380px] w-auto self-start rounded-[20px] border border-[#454954] bg-[#EAEBEC] p-1"
                       />
                     ))}

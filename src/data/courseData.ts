@@ -1,9 +1,4 @@
 import { CourseCurriculum, ImageAsset } from '../types/course';
-import { PAPER2_MODULE_1 } from './paper2M1';
-import { PAPER2_MODULE_2 } from './paper2M2';
-import { PAPER2_MODULE_3 } from './paper2M3';
-import { PAPER2_MODULE_4 } from './paper2M4';
-import { PAPER2_MODULE_5 } from './paper2M5';
 
 export const IMAGES: Record<string, ImageAsset> = {
   pythonLogo: {
@@ -2703,7 +2698,7 @@ export const INITIAL_CURRICULUM: CourseCurriculum = {
       subtitle: 'Modules 1 to 5 · Humble, Gazebo & MoveIt 2',
       totalSessionsLabel: 'Modules 1–5 · 43 Sessions',
       isLocked: false,
-      modules: [PAPER2_MODULE_1, PAPER2_MODULE_2, PAPER2_MODULE_3, PAPER2_MODULE_4, PAPER2_MODULE_5],
+      modules: [],
     },
   ],
 };

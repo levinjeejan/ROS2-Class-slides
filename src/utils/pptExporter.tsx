@@ -182,6 +182,13 @@ function addSpeakerNotes(pptSlide: PptxGenJS.Slide, slide: Slide, extraNotes?: s
   if (slide.presenterNotes?.ask) {
     parts.push(`ASK:\n${slide.presenterNotes.ask}`);
   }
+  if (slide.embeds && slide.embeds.length > 0) {
+    const lines = slide.embeds.map((item) => {
+      const label = item.type.toUpperCase();
+      return `- [${label}] ${item.title}: ${item.url}`;
+    });
+    parts.push(`ATTACHED LINKS & MEDIA:\n${lines.join('\n')}`);
+  }
   if (extraNotes) {
     parts.push(extraNotes);
   }
@@ -724,7 +731,9 @@ async function addDemoSlide(
   });
 
   const imgData =
-    slide.image && slide.image.type !== 'video' ? await resolveImageData(slide.image.url) : null;
+    slide.image && slide.image.type !== 'video' && slide.image.type !== 'link'
+      ? await resolveImageData(slide.image.url)
+      : null;
 
   const hasCode = Boolean(slide.demoCode);
   const codeW = imgData ? 5.3 : 8.9;
@@ -812,7 +821,7 @@ async function addToolSlide(
     ? await renderDiagramToPng(slide.diagramId, diagramCache)
     : null;
   const imgData =
-    !diagramAsset && slide.image && slide.image.type !== 'video'
+    !diagramAsset && slide.image && slide.image.type !== 'video' && slide.image.type !== 'link'
       ? await resolveImageData(slide.image.url)
       : null;
   const hasRight = Boolean(diagramAsset || imgData);
@@ -1086,7 +1095,9 @@ async function addChallengeSlides(
   addSlideTitle(s, slide.title, 0.54, 25);
 
   const imgData =
-    slide.image && slide.image.type !== 'video' ? await resolveImageData(slide.image.url) : null;
+    slide.image && slide.image.type !== 'video' && slide.image.type !== 'link'
+      ? await resolveImageData(slide.image.url)
+      : null;
   const hasStarter = Boolean(slide.starterCode);
   const splitRight = hasStarter || Boolean(imgData);
   const leftW = splitRight ? 4.65 : 8.9;
@@ -1814,7 +1825,9 @@ async function addFusionSlide(
   addSlideTitle(s, slide.title, 0.54, 24);
 
   const imgData =
-    slide.image && slide.image.type !== 'video' ? await resolveImageData(slide.image.url) : null;
+    slide.image && slide.image.type !== 'video' && slide.image.type !== 'link'
+      ? await resolveImageData(slide.image.url)
+      : null;
   const cardW = imgData ? 5.2 : 8.9;
 
   s.addShape(ppt.ShapeType.roundRect, {
@@ -1880,7 +1893,9 @@ async function addLabSlide(
   addSlideTitle(s, slide.title, 0.54, 24);
 
   const imgData =
-    slide.image && slide.image.type !== 'video' ? await resolveImageData(slide.image.url) : null;
+    slide.image && slide.image.type !== 'video' && slide.image.type !== 'link'
+      ? await resolveImageData(slide.image.url)
+      : null;
   const cardW = imgData ? 5.2 : 8.9;
 
   s.addShape(ppt.ShapeType.roundRect, {

@@ -22,11 +22,21 @@ export type CodeLanguage =
   | 'cmake';
 
 export interface ImageAsset {
-  type?: 'image' | 'video';
+  type?: 'image' | 'video' | 'link';
   url: string;
   alt: string;
   credit: string;
   sourcePage: string;
+  fit?: 'cover' | 'contain';
+}
+
+export interface SlideEmbedItem {
+  id: string;
+  type: 'link' | 'image' | 'video';
+  url: string;
+  title: string;
+  description?: string;
+  credit?: string;
   fit?: 'cover' | 'contain';
 }
 
@@ -135,6 +145,7 @@ export interface BaseSlide {
   subtitle?: string;
   presenterNotes: PresenterNotes;
   image?: ImageAsset;
+  embeds?: SlideEmbedItem[];
   allowsMediaSlot?: boolean;
   isDraft?: boolean;
 }

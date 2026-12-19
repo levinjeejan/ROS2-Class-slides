@@ -1,6 +1,10 @@
+import { lazy, Suspense } from 'react';
 import { TeachingLevel, TheorySlide } from '../types/course';
-import { TheoryDiagram } from './TheoryDiagrams';
 import { EditableText } from './EditableText';
+
+const TheoryDiagram = lazy(() =>
+  import('./TheoryDiagrams').then((m) => ({ default: m.TheoryDiagram }))
+);
 
 interface TheoryCardProps {
   slide: TheorySlide;
@@ -139,7 +143,13 @@ export function TheoryCard({
 
           {slide.diagramId && (
             <div className="lg:col-span-5 flex flex-col items-center justify-center gap-2 rounded-[22px] border border-[#D1D3D6] bg-[#E4E5E7]/70 p-6">
-              <TheoryDiagram diagramId={slide.diagramId} />
+              <Suspense
+                fallback={
+                  <div className="min-h-[180px] w-full animate-pulse rounded-[16px] bg-[#DCDDE0]" />
+                }
+              >
+                <TheoryDiagram diagramId={slide.diagramId} />
+              </Suspense>
               <span className="self-end text-[11px] font-medium text-[#9EA3A8]">
                 Notes by Levin Jeejan
               </span>

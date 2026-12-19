@@ -1,4 +1,4 @@
-const CACHE_NAME = 'robopy-live-cache-v1';
+const CACHE_NAME = 'robopy-live-cache-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -18,15 +18,33 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  // Network-first for HTML navigations so fresh deploys load immediately, offline falls back to cache.
+  if (request.mode === 'navigate' && url.origin === self.location.origin) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response && response.ok) {
+            cache.put(request, response.clone());
+          }
+          return response;
+        } catch (err) {
+          const cached = await cache.match(request);
+          if (cached) return cached;
+          throw err;
+        }
+      })
+    );
+    return;
+  }
+
   const isPyodideCdn = url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('pyodide');
   const isGoogleFonts = url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com');
-  const isSameOriginStatic =
-    url.origin === self.location.origin &&
-    !url.pathname.startsWith('/@') &&
-    !url.pathname.startsWith('/src/') &&
-    !url.pathname.includes('hot-update');
+  const isHashedAsset =
+    url.origin === self.location.origin && url.pathname.startsWith('/assets/');
 
-  if (!isPyodideCdn && !isGoogleFonts && !isSameOriginStatic) {
+  if (!isPyodideCdn && !isGoogleFonts && !isHashedAsset) {
     return;
   }
 

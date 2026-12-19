@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   PanelLeftOpen,
   Pencil,
   RotateCcw,
+  Save,
   Upload,
   X,
 } from 'lucide-react';
@@ -17,36 +18,90 @@ import { CourseCurriculum, Module, Session, Slide, TeachingLevel } from './types
 import { ClassSidebar } from './components/ClassSidebar';
 import { GlobalTimerPill } from './components/GlobalTimerPill';
 import { MindMapSlideView } from './components/MindMapSlideView';
-import { CodeCard } from './components/CodeCard';
 import { TheoryCard, getTheoryMaxSteps } from './components/TheoryCard';
 import { EditableText } from './components/EditableText';
 import {
-  ChallengeSlideView,
-  DemoSlideView,
-  ExamSlideView,
-  ExitTicketSlideView,
-  NoteSlideView,
-  ShipSlideView,
-  TeachbackSlideView,
-  ToolSlideView,
-} from './components/SessionSlides';
-import {
-  FusionStepCardView,
-  LabSafetySlideView,
-  LiveNodeGraphView,
-  MessageFlowView,
-  MiniTurtleSimView,
-  TerminalReplayView,
-  UrdfTfVisualiserView,
-} from './components/RosInteractiveSlides';
-import {
-  ArmKinematicsView,
-  MoveItDebugView,
-  PidSimulatorView,
-  Planner2DView,
-} from './components/ManipulatorSlides';
+  SaveTargetStatus,
+  clearCurriculumFile,
+  loadCurriculumFromFile,
+  saveCurriculumToFile,
+} from './utils/filePersistence';
 import { getPyodideInstance } from './utils/pyodideRunner';
-import { exportModuleToPpt, exportSessionToPpt } from './utils/pptExporter';
+
+const SlideEmbedsPanel = lazy(() =>
+  import('./components/SlideEmbedsPanel').then((m) => ({ default: m.SlideEmbedsPanel }))
+);
+
+const CodeCard = lazy(() =>
+  import('./components/CodeCard').then((m) => ({ default: m.CodeCard }))
+);
+const ChallengeSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.ChallengeSlideView }))
+);
+const DemoSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.DemoSlideView }))
+);
+const ExamSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.ExamSlideView }))
+);
+const ExitTicketSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.ExitTicketSlideView }))
+);
+const NoteSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.NoteSlideView }))
+);
+const ShipSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.ShipSlideView }))
+);
+const TeachbackSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.TeachbackSlideView }))
+);
+const ToolSlideView = lazy(() =>
+  import('./components/SessionSlides').then((m) => ({ default: m.ToolSlideView }))
+);
+const FusionStepCardView = lazy(() =>
+  import('./components/RosInteractiveSlides').then((m) => ({ default: m.FusionStepCardView }))
+);
+const LabSafetySlideView = lazy(() =>
+  import('./components/RosInteractiveSlides').then((m) => ({ default: m.LabSafetySlideView }))
+);
+const LiveNodeGraphView = lazy(() =>
+  import('./components/RosInteractiveSlides').then((m) => ({ default: m.LiveNodeGraphView }))
+);
+const MessageFlowView = lazy(() =>
+  import('./components/RosInteractiveSlides').then((m) => ({ default: m.MessageFlowView }))
+);
+const MiniTurtleSimView = lazy(() =>
+  import('./components/RosInteractiveSlides').then((m) => ({ default: m.MiniTurtleSimView }))
+);
+const TerminalReplayView = lazy(() =>
+  import('./components/RosInteractiveSlides').then((m) => ({ default: m.TerminalReplayView }))
+);
+const UrdfTfVisualiserView = lazy(() =>
+  import('./components/RosInteractiveSlides').then((m) => ({ default: m.UrdfTfVisualiserView }))
+);
+const ArmKinematicsView = lazy(() =>
+  import('./components/ManipulatorSlides').then((m) => ({ default: m.ArmKinematicsView }))
+);
+const MoveItDebugView = lazy(() =>
+  import('./components/ManipulatorSlides').then((m) => ({ default: m.MoveItDebugView }))
+);
+const PidSimulatorView = lazy(() =>
+  import('./components/ManipulatorSlides').then((m) => ({ default: m.PidSimulatorView }))
+);
+const Planner2DView = lazy(() =>
+  import('./components/ManipulatorSlides').then((m) => ({ default: m.Planner2DView }))
+);
+
+function SlideLoadingFallback() {
+  return (
+    <div className="apple-card flex min-h-[320px] w-full animate-pulse flex-col justify-center gap-4 p-10">
+      <div className="h-6 w-44 rounded-full bg-[#DCDDE0]" />
+      <div className="h-12 w-3/4 rounded-2xl bg-[#DCDDE0]" />
+      <div className="h-40 w-full rounded-2xl bg-[#E4E5E7]" />
+    </div>
+  );
+}
 
 const STORAGE_KEY = 'robopy-curriculum-v4';
 const LEVEL_STORAGE_KEY = 'robopy-teaching-level';
@@ -70,27 +125,33 @@ interface FlatSlideRef {
   slideIndexInSession: number;
 }
 
-function loadSavedCurriculum(): CourseCurriculum {
+interface LoadedCurriculumState {
+  curriculum: CourseCurriculum;
+  paper2Ready: boolean;
+  needsPaper2Upgrade: boolean;
+}
+
+function loadSavedCurriculumState(): LoadedCurriculumState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as CourseCurriculum;
       if (parsed && Array.isArray(parsed.papers) && parsed.papers.length > 0) {
-        if (
-          parsed.papers[1] &&
-          Array.isArray(parsed.papers[1].modules) &&
-          parsed.papers[1].modules.length < INITIAL_CURRICULUM.papers[1].modules.length &&
-          INITIAL_CURRICULUM.papers[1]
-        ) {
-          parsed.papers[1] = INITIAL_CURRICULUM.papers[1];
-        }
-        return parsed;
+        const savedP2Count = Array.isArray(parsed.papers[1]?.modules)
+          ? parsed.papers[1].modules.length
+          : 0;
+        const paper2Ready = savedP2Count >= 5;
+        return {
+          curriculum: parsed,
+          paper2Ready,
+          needsPaper2Upgrade: Boolean(parsed.papers[1] && !paper2Ready),
+        };
       }
     }
   } catch {
     // Fallback to initial
   }
-  return INITIAL_CURRICULUM;
+  return { curriculum: INITIAL_CURRICULUM, paper2Ready: false, needsPaper2Upgrade: false };
 }
 
 function createSlideTemplate(kind: Slide['kind']): Slide {
@@ -396,7 +457,10 @@ function getStepCountForSlide(slide: Slide, level: TeachingLevel): number {
 }
 
 export default function App() {
-  const [curriculum, setCurriculum] = useState<CourseCurriculum>(loadSavedCurriculum);
+  const [initialState] = useState<LoadedCurriculumState>(loadSavedCurriculumState);
+  const [curriculum, setCurriculum] = useState<CourseCurriculum>(initialState.curriculum);
+  const [paper2Ready, setPaper2Ready] = useState<boolean>(initialState.paper2Ready);
+  const [paper2Loading, setPaper2Loading] = useState<boolean>(false);
   const [activePaperId, setActivePaperId] = useState<string>('paper-1');
   const [currentIndex, setCurrentIndex] = useState(0);
   const [level, setLevel] = useState<TeachingLevel>(loadSavedLevel);
@@ -409,6 +473,7 @@ export default function App() {
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [importError, setImportError] = useState('');
   const [downloadingPptId, setDownloadingPptId] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveTargetStatus>('idle');
 
   // Progressive step reveal inside a slide
   const [revealStep, setRevealStep] = useState(1);
@@ -444,14 +509,204 @@ export default function App() {
   const safeIndex = Math.min(currentIndex, Math.max(flatSlides.length - 1, 0));
   const current = flatSlides[safeIndex] ?? flatSlides[0];
 
-  // Autosave curriculum & level to localStorage
+  const fileHydratedRef = useRef(false);
+  const skipNextAutosaveRef = useRef(false);
+  const hasUserEditedRef = useRef(false);
+
+  // Hydrate saved edits from the file on disk (migrating existing localStorage edits once if no file exists yet)
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(curriculum));
-    } catch {
-      // Ignore storage quota issues
+    let active = true;
+    loadCurriculumFromFile().then((serverState) => {
+      if (!active || hasUserEditedRef.current) {
+        fileHydratedRef.current = true;
+        return;
+      }
+      if (serverState?.exists && serverState.curriculum?.papers?.length) {
+        const savedP2Count = Array.isArray(serverState.curriculum.papers[1]?.modules)
+          ? serverState.curriculum.papers[1].modules.length
+          : 0;
+        skipNextAutosaveRef.current = true;
+        setCurriculum(serverState.curriculum);
+        setPaper2Ready(savedP2Count >= 5);
+        setSaveStatus('saved-file');
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(serverState.curriculum));
+        } catch {
+          // Ignore quota issues
+        }
+      } else if (serverState && !serverState.exists) {
+        const rawLocal = (() => {
+          try {
+            return localStorage.getItem(STORAGE_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        if (rawLocal) {
+          void saveCurriculumToFile(curriculum, {
+            preservePaper2IfEmpty: !paper2Ready,
+          }).then((res) => {
+            if (active) setSaveStatus(res.ok ? 'saved-file' : 'saved-local');
+          });
+        }
+      }
+      fileHydratedRef.current = true;
+    });
+    return () => {
+      active = false;
+    };
+    // Run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persistCurriculumNow = useCallback(
+    async (dataToSave: CourseCurriculum, isPaper2Ready: boolean) => {
+      setSaveStatus('saving');
+      let merged = dataToSave;
+      if (!isPaper2Ready) {
+        try {
+          const existingRaw = localStorage.getItem(STORAGE_KEY);
+          if (existingRaw) {
+            const existing = JSON.parse(existingRaw) as CourseCurriculum;
+            if (existing?.papers?.[1] && dataToSave.papers[1]) {
+              merged = {
+                ...dataToSave,
+                papers: dataToSave.papers.map((p, i) => (i === 1 ? existing.papers[1] : p)),
+              };
+            }
+          }
+        } catch {
+          // Ignore parse issues
+        }
+      }
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        // Ignore storage quota issues
+      }
+      const res = await saveCurriculumToFile(merged, {
+        preservePaper2IfEmpty: !isPaper2Ready,
+      });
+      setSaveStatus(res.ok ? 'saved-file' : 'saved-local');
+    },
+    []
+  );
+
+  // Debounced autosave curriculum to local file + localStorage mirror
+  const hasMountedCurriculumRef = useRef(false);
+  useEffect(() => {
+    if (!hasMountedCurriculumRef.current) {
+      hasMountedCurriculumRef.current = true;
+      return;
     }
-  }, [curriculum]);
+    if (skipNextAutosaveRef.current) {
+      skipNextAutosaveRef.current = false;
+      return;
+    }
+    if (!fileHydratedRef.current && !hasUserEditedRef.current) {
+      return;
+    }
+    const saveId = window.setTimeout(() => {
+      void persistCurriculumNow(curriculum, paper2Ready);
+    }, 500);
+    return () => window.clearTimeout(saveId);
+  }, [curriculum, paper2Ready, persistCurriculumNow]);
+
+  const ensurePaper2Loaded = useCallback(async (): Promise<Module[] | null> => {
+    if (paper2Ready && curriculum.papers[1]?.modules.length >= 5) {
+      return curriculum.papers[1].modules;
+    }
+    setPaper2Loading(true);
+    try {
+      const { PAPER2_MODULES } = await import('./data/paper2Bundle');
+      let resolvedModules = PAPER2_MODULES;
+      skipNextAutosaveRef.current = true;
+      setCurriculum((prev) => {
+        if (!prev.papers[1]) return prev;
+        if (prev.papers[1].modules.length >= 5) {
+          resolvedModules = prev.papers[1].modules;
+          return prev;
+        }
+        return {
+          ...prev,
+          papers: prev.papers.map((p, i) =>
+            i === 1
+              ? {
+                  ...INITIAL_CURRICULUM.papers[1],
+                  modules: PAPER2_MODULES,
+                }
+              : p
+          ),
+        };
+      });
+      setPaper2Ready(true);
+      return resolvedModules;
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Could not load Paper 2.');
+      return null;
+    } finally {
+      setPaper2Loading(false);
+    }
+  }, [curriculum.papers, paper2Ready]);
+
+  // Smart idle prefetch for the next slide's lazy chunk & diagrams (instant Next clicks)
+  const nextSlide = flatSlides[safeIndex + 1]?.slide;
+  useEffect(() => {
+    if (!nextSlide) return;
+    let cancelled = false;
+    const prefetch = () => {
+      if (cancelled) return;
+      switch (nextSlide.kind) {
+        case 'code':
+          void import('./components/CodeCard');
+          break;
+        case 'demo':
+        case 'tool':
+        case 'challenge':
+        case 'ship':
+        case 'exit':
+        case 'note':
+        case 'teachback':
+        case 'exam':
+          void import('./components/SessionSlides');
+          break;
+        case 'terminal':
+        case 'nodegraph':
+        case 'turtlesim':
+        case 'msgflow':
+        case 'urdf':
+        case 'fusion':
+        case 'lab':
+          void import('./components/RosInteractiveSlides');
+          break;
+        case 'armviz':
+        case 'pidsim':
+        case 'plannersim':
+        case 'moveitviz':
+          void import('./components/ManipulatorSlides');
+          break;
+      }
+      if ('diagramId' in nextSlide && nextSlide.diagramId) {
+        void import('./components/TheoryDiagrams');
+      }
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(prefetch, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const t = window.setTimeout(prefetch, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [nextSlide]);
 
   useEffect(() => {
     try {
@@ -461,13 +716,41 @@ export default function App() {
     }
   }, [level]);
 
-  // Quietly pre-warm Pyodide
+  // Pre-warm Pyodide only when viewing a runnable Python slide (keeps initial load fast)
+  const slideNeedsPyodide = useMemo(() => {
+    const sl = current?.slide;
+    if (!sl) return false;
+    if (sl.kind === 'code') return sl.language === 'python' && sl.workspaceMode !== 'ros2';
+    if (sl.kind === 'demo') return Boolean(sl.demoCode);
+    if (sl.kind === 'challenge') {
+      return (sl.starterLanguage ?? 'python') === 'python' && sl.workspaceMode !== 'ros2';
+    }
+    return false;
+  }, [current?.slide]);
+
   useEffect(() => {
-    const t = window.setTimeout(() => {
-      getPyodideInstance().catch(() => {});
-    }, 1000);
-    return () => window.clearTimeout(t);
-  }, []);
+    if (!slideNeedsPyodide) return;
+    let cancelled = false;
+    const warm = () => {
+      if (!cancelled) getPyodideInstance().catch(() => {});
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 2500 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const t = window.setTimeout(warm, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [slideNeedsPyodide]);
 
   // Global class timer tick
   useEffect(() => {
@@ -627,6 +910,7 @@ export default function App() {
   // Curriculum mutators
   const updateSlide = useCallback(
     (slideId: string, patch: Partial<Slide>) => {
+      hasUserEditedRef.current = true;
       setCurriculum((prev) => ({
         ...prev,
         papers: prev.papers.map((p) => ({
@@ -883,14 +1167,26 @@ export default function App() {
     }));
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(curriculum, null, 2)], {
+  const handleExportJson = async () => {
+    let exportData = curriculum;
+    if (!paper2Ready && curriculum.papers[1]) {
+      const mods = await ensurePaper2Loaded();
+      if (mods) {
+        exportData = {
+          ...curriculum,
+          papers: curriculum.papers.map((p, i) =>
+            i === 1 ? { ...INITIAL_CURRICULUM.papers[1], modules: mods } : p
+          ),
+        };
+      }
+    }
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'robopy-paper1-curriculum.json';
+    a.download = 'robopy-curriculum.json';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -905,7 +1201,9 @@ export default function App() {
       if (!parsed || !Array.isArray(parsed.papers) || parsed.papers.length === 0) {
         throw new Error('Invalid curriculum JSON format.');
       }
+      hasUserEditedRef.current = true;
       setCurriculum(parsed);
+      setPaper2Ready(Boolean(parsed.papers[1]?.modules?.length));
       setCurrentIndex(0);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Could not import JSON file.');
@@ -914,9 +1212,25 @@ export default function App() {
     }
   };
 
-  const handleConfirmReset = () => {
-    setCurriculum(INITIAL_CURRICULUM);
+  const handleConfirmReset = async () => {
     localStorage.removeItem(STORAGE_KEY);
+    await clearCurriculumFile();
+    try {
+      const { PAPER2_MODULES } = await import('./data/paper2Bundle');
+      skipNextAutosaveRef.current = true;
+      setCurriculum({
+        ...INITIAL_CURRICULUM,
+        papers: INITIAL_CURRICULUM.papers.map((p, i) =>
+          i === 1 ? { ...p, modules: PAPER2_MODULES } : p
+        ),
+      });
+      setPaper2Ready(true);
+    } catch {
+      skipNextAutosaveRef.current = true;
+      setCurriculum(INITIAL_CURRICULUM);
+      setPaper2Ready(false);
+    }
+    setSaveStatus('idle');
     setCurrentIndex(0);
     setResetConfirmOpen(false);
   };
@@ -927,6 +1241,7 @@ export default function App() {
       setImportError('');
       setDownloadingPptId(mod.id);
       try {
+        const { exportModuleToPpt } = await import('./utils/pptExporter');
         await exportModuleToPpt(mod, { paperTitle: activePaper.title, level });
       } catch (err) {
         setImportError(err instanceof Error ? err.message : 'Could not generate PPT file.');
@@ -943,6 +1258,7 @@ export default function App() {
       setImportError('');
       setDownloadingPptId(sess.id);
       try {
+        const { exportSessionToPpt } = await import('./utils/pptExporter');
         await exportSessionToPpt(mod, sess, { paperTitle: activePaper.title, level });
       } catch (err) {
         setImportError(err instanceof Error ? err.message : 'Could not generate PPT file.');
@@ -1114,7 +1430,7 @@ export default function App() {
     }
   };
 
-  if (!current) return null;
+  if (!current && !paper2Loading) return null;
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#E4E5E7] text-[#262626]">
@@ -1124,11 +1440,17 @@ export default function App() {
           papers={curriculum.papers}
           activePaperId={activePaper.id}
           paper={activePaper}
-          activeModuleId={current.module.id}
-          activeSessionId={current.session.id}
-          activeSlideId={current.slide.id}
+          activeModuleId={current?.module.id ?? ''}
+          activeSessionId={current?.session.id ?? ''}
+          activeSlideId={current?.slide.id ?? ''}
           editMode={editMode}
           onSelectPaper={(paperId) => {
+            if (paperId === 'paper-2' && !paper2Ready) {
+              setActivePaperId(paperId);
+              setCurrentIndex(0);
+              void ensurePaper2Loaded();
+              return;
+            }
             setActivePaperId(paperId);
             setCurrentIndex(0);
           }}
@@ -1159,7 +1481,7 @@ export default function App() {
           <div className="pointer-events-none fixed inset-x-0 top-4 z-40 flex justify-center">
             <div className="pointer-events-auto">
               <GlobalTimerPill
-                activeBlock={current.slide.block}
+                activeBlock={current?.slide.block ?? 'mindmap'}
                 secondsLeft={timerSecondsLeft}
                 running={timerRunning}
                 lengthMinutes={timerLengthMinutes}
@@ -1199,7 +1521,7 @@ export default function App() {
 
             {/* Center: Single Global Timer Pill */}
             <GlobalTimerPill
-              activeBlock={current.slide.block}
+              activeBlock={current?.slide.block ?? 'mindmap'}
               secondsLeft={timerSecondsLeft}
               running={timerRunning}
               lengthMinutes={timerLengthMinutes}
@@ -1252,6 +1574,24 @@ export default function App() {
 
               {editMode && (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => void persistCurriculumNow(curriculum, paper2Ready)}
+                    title="Save edits to file now"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D1D3D6] bg-[#EFF0F2] hover:bg-[#E4E5E7] px-3.5 py-1.5 text-xs font-semibold text-[#262626] cursor-pointer"
+                  >
+                    <Save className="h-3.5 w-3.5 text-[#F2541B]" />
+                    <span>
+                      {saveStatus === 'saving'
+                        ? 'Saving...'
+                        : saveStatus === 'saved-file'
+                          ? 'Saved'
+                          : saveStatus === 'saved-local'
+                            ? 'Saved locally'
+                            : 'Save'}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleExportJson}
@@ -1341,53 +1681,72 @@ export default function App() {
         {/* Vertically Centered Spacious Slide Stage */}
         <main className="flex-1 overflow-y-auto px-6 py-10 md:px-14 md:py-12">
           <div className="mx-auto flex min-h-full w-full max-w-[1100px] flex-col justify-center">
-            <div key={current.slide.id} className="animate-slide-enter flex flex-col gap-6">
-              {!presentMode && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-base font-medium text-[#54575F]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-semibold text-[#262626]">
-                      {current.module.code}
-                    </span>
-                    <span>{current.module.title}</span>
-                    {current.module.isDraft && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>Draft</span>
-                      </>
-                    )}
-                    <span aria-hidden="true">/</span>
-                    <span>
-                      S{current.session.number}: {current.session.title}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {!sidebarOpen && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadModulePpt(current.module)}
-                        disabled={downloadingPptId !== null}
-                        title={`Download ${current.module.code} as PowerPoint (.pptx)`}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#D1D3D6] bg-[#EFF0F2] hover:bg-[#DCDDDF] px-3 py-1 text-xs font-semibold text-[#262626] disabled:opacity-50 transition-colors cursor-pointer"
-                      >
-                        <Download className="h-3.5 w-3.5 text-[#F2541B]" />
-                        <span>
-                          {downloadingPptId === current.module.id
-                            ? 'Building PPT...'
-                            : `Download ${current.module.code} PPT`}
-                        </span>
-                      </button>
-                    )}
-                    {current.module.sourceCredit && (
-                      <span className="text-xs font-medium text-[#9EA3A8]">
-                        {current.module.sourceCredit}
+            {current ? (
+              <div key={current.slide.id} className="animate-slide-enter flex flex-col gap-6">
+                {!presentMode && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-base font-medium text-[#54575F]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-semibold text-[#262626]">
+                        {current.module.code}
                       </span>
-                    )}
+                      <span>{current.module.title}</span>
+                      {current.module.isDraft && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Draft</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">/</span>
+                      <span>
+                        S{current.session.number}: {current.session.title}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {!sidebarOpen && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadModulePpt(current.module)}
+                          disabled={downloadingPptId !== null}
+                          title={`Download ${current.module.code} as PowerPoint (.pptx)`}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#D1D3D6] bg-[#EFF0F2] hover:bg-[#DCDDDF] px-3 py-1 text-xs font-semibold text-[#262626] disabled:opacity-50 transition-colors cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5 text-[#F2541B]" />
+                          <span>
+                            {downloadingPptId === current.module.id
+                              ? 'Building PPT...'
+                              : `Download ${current.module.code} PPT`}
+                          </span>
+                        </button>
+                      )}
+                      {current.module.sourceCredit && (
+                        <span className="text-xs font-medium text-[#9EA3A8]">
+                          {current.module.sourceCredit}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {renderSlideContent(current.slide)}
-            </div>
+                <Suspense fallback={<SlideLoadingFallback />}>
+                  {renderSlideContent(current.slide)}
+                </Suspense>
+
+                {(editMode || Boolean(current.slide.embeds?.length)) && (
+                  <Suspense fallback={null}>
+                    <SlideEmbedsPanel
+                      embeds={current.slide.embeds}
+                      editMode={editMode}
+                      onChangeEmbeds={(embeds) => {
+                        hasUserEditedRef.current = true;
+                        updateSlide(current.slide.id, { embeds });
+                      }}
+                    />
+                  </Suspense>
+                )}
+              </div>
+            ) : (
+              <SlideLoadingFallback />
+            )}
           </div>
         </main>
 
@@ -1412,8 +1771,9 @@ export default function App() {
               type="button"
               onClick={goNext}
               disabled={
-                safeIndex === flatSlides.length - 1 &&
-                revealStep >= getStepCountForSlide(current.slide, level)
+                !current ||
+                (safeIndex === flatSlides.length - 1 &&
+                  revealStep >= getStepCountForSlide(current.slide, level))
               }
               className="inline-flex items-center gap-2 rounded-full bg-[#262626] hover:bg-[#1C1C1E] disabled:opacity-40 px-6 py-2 text-sm font-semibold text-[#EAEBEC] transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
@@ -1440,8 +1800,9 @@ export default function App() {
               type="button"
               onClick={goNext}
               disabled={
-                safeIndex === flatSlides.length - 1 &&
-                revealStep >= getStepCountForSlide(current.slide, level)
+                !current ||
+                (safeIndex === flatSlides.length - 1 &&
+                  revealStep >= getStepCountForSlide(current.slide, level))
               }
               aria-label="Next slide"
               className="inline-flex items-center gap-1 rounded-full bg-[#262626] hover:bg-[#1C1C1E] px-3 py-1.5 text-xs font-semibold text-[#EAEBEC] disabled:opacity-40 transition-opacity cursor-pointer disabled:cursor-not-allowed"
@@ -1487,14 +1848,15 @@ export default function App() {
                   Say
                 </span>
                 <EditableText
-                  value={current.slide.presenterNotes.say}
-                  editMode={editMode}
+                  value={current?.slide.presenterNotes.say ?? ''}
+                  editMode={editMode && Boolean(current)}
                   multiline
-                  onChange={(say) =>
+                  onChange={(say) => {
+                    if (!current) return;
                     updateSlide(current.slide.id, {
                       presenterNotes: { ...current.slide.presenterNotes, say },
-                    })
-                  }
+                    });
+                  }}
                   className="mt-1 text-base leading-relaxed text-[#262626]"
                 />
               </div>
@@ -1504,14 +1866,15 @@ export default function App() {
                   Ask
                 </span>
                 <EditableText
-                  value={current.slide.presenterNotes.ask}
-                  editMode={editMode}
+                  value={current?.slide.presenterNotes.ask ?? ''}
+                  editMode={editMode && Boolean(current)}
                   multiline
-                  onChange={(ask) =>
+                  onChange={(ask) => {
+                    if (!current) return;
                     updateSlide(current.slide.id, {
                       presenterNotes: { ...current.slide.presenterNotes, ask },
-                    })
-                  }
+                    });
+                  }}
                   className="mt-1 text-base font-medium leading-relaxed text-[#262626]"
                 />
               </div>
